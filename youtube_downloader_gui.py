@@ -95,7 +95,12 @@ class GUILogger:
         self.app.log_async(f"⚠  {_clean(msg)}", "warning")
 
     def error(self, msg):
-        self.app.log_async(f"✗  {_clean(msg)}", "error")
+        cleaned = _clean(msg)
+        try:
+            self.app._last_error_msg = cleaned
+        except Exception:
+            pass
+        self.app.log_async(f"✗  {cleaned}", "error")
 
 
 class PreviewWindow(tk.Toplevel):
@@ -355,9 +360,12 @@ class DownloaderApp(tk.Tk):
         self.cancel_flag      = False
         self.theme_name       = "dark"
         self._colors          = _DARK_THEME.copy()
+        self._last_error_msg  = ""
 
         self._build_ui()
         self._center_window(880, 740)
+        # Tema claro por defecto al abrir el aplicativo
+        self._toggle_theme()
 
     # ── UI ────────────────────────────────────────────────────────────────────
 
@@ -494,6 +502,13 @@ class DownloaderApp(tk.Tk):
             bg=BG2, fg=FG, activebackground=ACCENT, activeforeground="white",
             relief="flat", cursor="hand2", padx=8,
             command=lambda: self._marcar_todos(False),
+        ).pack(side="left", padx=(6, 0))
+
+        tk.Button(
+            list_header, text="🎯 Solo filtrados", font=("Segoe UI", 9),
+            bg=BG2, fg=FG, activebackground=ACCENT, activeforeground="white",
+            relief="flat", cursor="hand2", padx=8,
+            command=self._marcar_solo_filtrados,
         ).pack(side="left", padx=(6, 0))
 
         # ── Filtro de búsqueda ─────────────────────────────────────────────
@@ -809,6 +824,32 @@ class DownloaderApp(tk.Tk):
         for entry, v in zip(self.playlist_entries, self.check_vars):
             if not filtro or filtro in (entry.get("title") or "").lower():
                 v.set(valor)
+
+    def _marcar_solo_filtrados(self):
+        """Selecciona ÚNICAMENTE los videos que coinciden con el filtro
+        actual y deselecciona todos los demás. Si no hay filtro activo,
+        equivale a 'Todos'."""
+        filtro = self.filtro_var.get().strip().lower() if hasattr(self, "filtro_var") else ""
+        if not filtro:
+            self._marcar_todos(True)
+            self._log("ℹ  No hay filtro activo: se marcaron todos los videos.", "info")
+            self.after(0, self._actualizar_resumen)
+            return
+
+        seleccionados = 0
+        for entry, v in zip(self.playlist_entries, self.check_vars):
+            titulo = (entry.get("title") or "").lower()
+            if filtro in titulo:
+                v.set(True)
+                seleccionados += 1
+            else:
+                v.set(False)
+
+        self._log(
+            f"🎯  Filtro '{filtro}': {seleccionados} video(s) marcados, el resto deseleccionado.",
+            "success" if seleccionados > 0 else "warning",
+        )
+        self.after(0, self._actualizar_resumen)
 
     def _limpiar_lista(self):
         """Limpia sólo los widgets visuales (NO la lista de datos)."""
@@ -1224,6 +1265,7 @@ class DownloaderApp(tk.Tk):
 
         exitos = 0
         errores = 0
+        fallidos = []  # lista de (titulo, url, motivo)
 
         for idx, (titulo, url) in enumerate(items, start=1):
             if self.cancel_flag:
@@ -1239,6 +1281,9 @@ class DownloaderApp(tk.Tk):
             ))
             self.log_async(f"\n[{idx}/{self.current_total}] ▶  {titulo}", "info")
 
+            # Reset del último error capturado por el logger para este ítem
+            self._last_error_msg = ""
+
             try:
                 with yt_dlp.YoutubeDL(opciones) as ydl:
                     ret = ydl.download([url])
@@ -1246,14 +1291,18 @@ class DownloaderApp(tk.Tk):
                     exitos += 1
                 else:
                     errores += 1
+                    motivo = self._last_error_msg or "Falló la descarga (motivo no reportado)"
+                    fallidos.append((titulo, url, motivo))
                     self.log_async(f"✗  Falló la descarga de '{titulo}'", "error")
             except yt_dlp.utils.DownloadError as e:
                 if self.cancel_flag:
                     break
                 errores += 1
+                fallidos.append((titulo, url, str(e)))
                 self.log_async(f"✗  Error con '{titulo}': {e}", "error")
             except Exception as e:
                 errores += 1
+                fallidos.append((titulo, url, f"{type(e).__name__}: {e}"))
                 self.log_async(f"✗  Error inesperado con '{titulo}': {e}", "error")
 
         def _finalizar():
@@ -1275,7 +1324,102 @@ class DownloaderApp(tk.Tk):
                 "success" if errores == 0 else "warning",
             )
 
+            # Resumen detallado de los videos que fallaron
+            if fallidos:
+                self._log("\n⚠  Videos que NO se pudieron descargar:", "warning")
+                lineas_dialog = []
+                for i, (t, u, motivo) in enumerate(fallidos, start=1):
+                    motivo_corto = (motivo or "").strip().splitlines()[0][:200] if motivo else "Sin detalle"
+                    self._log(f"   {i:>2}. {t}", "error")
+                    self._log(f"       URL   : {u}", "dim")
+                    self._log(f"       Motivo: {motivo_corto}", "dim")
+                    lineas_dialog.append(f"{i}. {t}\n   {u}\n   → {motivo_corto}")
+
+                # Ventana emergente con el resumen para que sea fácil de ver
+                try:
+                    self._mostrar_resumen_fallidos(exitos, errores, fallidos, lineas_dialog)
+                except Exception:
+                    pass
+
         self.after(0, _finalizar)
+
+    def _mostrar_resumen_fallidos(self, exitos, errores, fallidos, lineas_dialog):
+        """Muestra una ventana modal con los videos que fallaron, con
+        opción de copiar al portapapeles y reintentar la descarga."""
+        win = tk.Toplevel(self)
+        win.title("Resumen de descargas")
+        win.configure(bg=self._colors["BG"])
+        win.geometry("760x460")
+        win.transient(self)
+
+        c = self._colors
+        tk.Label(
+            win,
+            text=f"✓  {exitos} descargado(s)    ✗  {errores} con error",
+            font=FONT_BIG, bg=c["BG"], fg=c["FG"], anchor="w",
+        ).pack(fill="x", padx=14, pady=(12, 4))
+
+        tk.Label(
+            win,
+            text="Detalle de los videos que NO se pudieron descargar:",
+            font=FONT_MAIN, bg=c["BG"], fg=c["FG_DIM"], anchor="w",
+        ).pack(fill="x", padx=14, pady=(0, 6))
+
+        txt = scrolledtext.ScrolledText(
+            win, font=FONT_MONO, bg=c["BG3"], fg=c["FG"],
+            relief="flat", bd=0, wrap="word",
+        )
+        txt.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        txt.insert("1.0", "\n\n".join(lineas_dialog))
+        txt.configure(state="disabled")
+
+        btns = tk.Frame(win, bg=c["BG"])
+        btns.pack(fill="x", padx=14, pady=(0, 12))
+
+        def _copiar():
+            self.clipboard_clear()
+            self.clipboard_append("\n\n".join(lineas_dialog))
+
+        def _reintentar():
+            items_retry = [(t, u) for (t, u, _m) in fallidos]
+            win.destroy()
+            self.cancel_flag = False
+            self.current_total = len(items_retry)
+            self.current_index = 0
+            self._set_ui_descargando(True)
+            self.progress_var.set(0)
+            self._log(f"\n🔁  Reintentando {len(items_retry)} video(s) que fallaron…", "info")
+            threading.Thread(
+                target=self._descargar_lote,
+                args=(
+                    items_retry,
+                    self.carpeta_var.get().strip() or "descargas",
+                    self.formato_var.get() == "audio",
+                    self.resolucion_var.get(),
+                ),
+                daemon=True,
+            ).start()
+
+        tk.Button(
+            btns, text="📋 Copiar lista", font=FONT_MAIN,
+            bg=c["BG2"], fg=c["FG"], activebackground=ACCENT, activeforeground="white",
+            relief="flat", cursor="hand2", padx=12, pady=4,
+            command=_copiar,
+        ).pack(side="left")
+
+        tk.Button(
+            btns, text="🔁 Reintentar fallidos", font=FONT_MAIN,
+            bg=ACCENT, fg="white", activebackground=ACCENT_H, activeforeground="white",
+            relief="flat", cursor="hand2", padx=12, pady=4,
+            command=_reintentar,
+        ).pack(side="left", padx=(8, 0))
+
+        tk.Button(
+            btns, text="Cerrar", font=FONT_MAIN,
+            bg=c["BG2"], fg=c["FG"], activebackground=RED, activeforeground="white",
+            relief="flat", cursor="hand2", padx=12, pady=4,
+            command=win.destroy,
+        ).pack(side="right")
 
 
 if __name__ == "__main__":
