@@ -461,6 +461,19 @@ class DownloaderApp(tk.Tk):
                 selectcolor=BG2, relief="flat",
             ).pack(side="left", padx=(0, 12))
 
+        # ⚡ Modo rápido: NO recomprime el video (mucho más veloz, calidad original)
+        self.fast_mode_var = tk.BooleanVar(value=True)
+        fast_frame = tk.Frame(form, bg=BG)
+        fast_frame.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        tk.Checkbutton(
+            fast_frame,
+            text="⚡  Modo rápido (sin recomprimir — mucho más veloz, calidad original)",
+            variable=self.fast_mode_var,
+            font=FONT_MAIN, bg=BG, fg=FG,
+            activebackground=BG, activeforeground=ACCENT,
+            selectcolor=BG2, relief="flat",
+        ).pack(side="left")
+
         tk.Label(form, text="Carpeta de destino:", font=FONT_MAIN, bg=BG, fg=FG).grid(
             row=6, column=0, sticky="w", pady=(10, 2)
         )
@@ -982,7 +995,6 @@ class DownloaderApp(tk.Tk):
             "skip_download": True,
             "ignoreerrors":  True,
             "retries":                 5,
-            "sleep_interval_requests": 2,
         }
         if flat:
             opts["extract_flat"] = "in_playlist"
@@ -1157,11 +1169,17 @@ class DownloaderApp(tk.Tk):
         fmt_label = f"Video MP4 ({resolucion})" if formato == "video" else "Audio MP3"
         self._log(f"🎞  Formato : {fmt_label}", "info")
         self._log(f"📋  Total   : {self.current_total} archivo(s)", "info")
+        fast_mode = bool(self.fast_mode_var.get()) and formato == "video"
+        if formato == "video":
+            self._log(
+                f"⚡  Modo r\u00e1pido: {'ON (sin recomprimir)' if fast_mode else 'OFF (recompresi\u00f3n libx264)'}",
+                "info",
+            )
         self._log(f"{'─'*70}", "dim")
 
         threading.Thread(
             target=self._descargar_lote,
-            args=(urls_a_descargar, carpeta, formato == "audio", resolucion),
+            args=(urls_a_descargar, carpeta, formato == "audio", resolucion, fast_mode),
             daemon=True,
         ).start()
 
@@ -1205,7 +1223,7 @@ class DownloaderApp(tk.Tk):
         "720p": (720, 1280),
     }
 
-    def _opciones_ydl(self, carpeta: str, solo_audio: bool, resolucion: str = "720p"):
+    def _opciones_ydl(self, carpeta: str, solo_audio: bool, resolucion: str = "720p", fast_mode: bool = True):
         height, width = self._RES_MAP.get(resolucion, (720, 1280))
         base = {
             "outtmpl":          os.path.join(carpeta, "%(title).80s.%(ext)s"),
@@ -1217,9 +1235,10 @@ class DownloaderApp(tk.Tk):
             "noprogress":       True,
             "retries":                  10,
             "fragment_retries":         10,
-            "sleep_interval":            3,
-            "max_sleep_interval":        6,
-            "sleep_interval_requests":   2,
+            # ⚡ Descarga de fragmentos en paralelo (acelera DASH/HLS)
+            "concurrent_fragment_downloads": 8,
+            # 📡 HTTP chunking más grande para mejor throughput en conexiones rápidas
+            "http_chunk_size":            10 * 1024 * 1024,  # 10 MB
         }
 
         if solo_audio:
@@ -1233,6 +1252,27 @@ class DownloaderApp(tk.Tk):
                 }],
             }
 
+        # Modo rápido: bajamos directamente MP4 (H.264 + AAC) hasta la resolución
+        # elegida y NO recomprimimos. yt-dlp sólo hace el muxing con ffmpeg.
+        if fast_mode:
+            return {
+                **base,
+                "format": (
+                    f"bestvideo[vcodec^=avc1][height<={height}][ext=mp4]+bestaudio[acodec^=mp4a][ext=m4a]/"
+                    f"best[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<={height}]/"
+                    f"best[ext=mp4][height<={height}]/"
+                    f"best[height<={height}]"
+                ),
+                "merge_output_format": "mp4",
+                # No re-encode: copiar streams al contenedor (rapidísimo)
+                "postprocessor_args": [
+                    "-c", "copy",
+                    "-movflags", "+faststart",
+                ],
+            }
+
+        # Modo compatibilidad: recomprime con libx264 + AAC (lento, pero garantiza
+        # que cualquier reproductor lo lea exactamente con la resolución pedida).
         return {
             **base,
             "format": (
@@ -1259,9 +1299,9 @@ class DownloaderApp(tk.Tk):
             ],
         }
 
-    def _descargar_lote(self, items, carpeta: str, solo_audio: bool, resolucion: str = "720p"):
+    def _descargar_lote(self, items, carpeta: str, solo_audio: bool, resolucion: str = "720p", fast_mode: bool = True):
         os.makedirs(carpeta, exist_ok=True)
-        opciones = self._opciones_ydl(carpeta, solo_audio, resolucion)
+        opciones = self._opciones_ydl(carpeta, solo_audio, resolucion, fast_mode)
 
         exitos = 0
         errores = 0
@@ -1396,6 +1436,7 @@ class DownloaderApp(tk.Tk):
                     self.carpeta_var.get().strip() or "descargas",
                     self.formato_var.get() == "audio",
                     self.resolucion_var.get(),
+                    bool(self.fast_mode_var.get()) and self.formato_var.get() == "video",
                 ),
                 daemon=True,
             ).start()
