@@ -474,6 +474,12 @@ class DownloaderApp(tk.Tk):
             selectcolor=BG2, relief="flat",
         ).pack(side="left")
 
+        tk.Label(
+            form,
+            text="     ↳ La resolución elegida funciona como tope: a menor resolución, archivos más pequeños y descarga más veloz.",
+            font=("Segoe UI", 8), bg=BG, fg=FG_DIM, anchor="w", justify="left",
+        ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(28, 0))
+
         tk.Label(form, text="Carpeta de destino:", font=FONT_MAIN, bg=BG, fg=FG).grid(
             row=6, column=0, sticky="w", pady=(10, 2)
         )
@@ -1252,23 +1258,27 @@ class DownloaderApp(tk.Tk):
                 }],
             }
 
-        # Modo rápido: bajamos directamente MP4 (H.264 + AAC) hasta la resolución
-        # elegida y NO recomprimimos. yt-dlp sólo hace el muxing con ffmpeg.
+        # Modo rápido: bajamos directamente el mejor stream disponible hasta la
+        # resolución elegida y NO recomprimimos. Preferimos H.264/AAC en MP4
+        # (compatible con todo), pero si no existe a esa resolución (ej. 144p
+        # suele venir solo en VP9), caemos al mejor disponible y dejamos que
+        # yt-dlp lo muxee a MKV — todo con stream-copy (rapidísimo).
         if fast_mode:
             return {
                 **base,
                 "format": (
+                    # 1) Ideal: H.264 + AAC en MP4 a la resolución pedida
                     f"bestvideo[vcodec^=avc1][height<={height}][ext=mp4]+bestaudio[acodec^=mp4a][ext=m4a]/"
                     f"best[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<={height}]/"
-                    f"best[ext=mp4][height<={height}]/"
-                    f"best[height<={height}]"
+                    # 2) Fallback: cualquier códec/contenedor a la resolución pedida
+                    f"bestvideo[height<={height}]+bestaudio/"
+                    f"best[height<={height}]/"
+                    # 3) Último recurso: lo mejor disponible
+                    f"best"
                 ),
-                "merge_output_format": "mp4",
-                # No re-encode: copiar streams al contenedor (rapidísimo)
-                "postprocessor_args": [
-                    "-c", "copy",
-                    "-movflags", "+faststart",
-                ],
+                # mp4 si los streams lo permiten, mkv como contenedor universal
+                # cuando el video es VP9/AV1. Sin re-encode en ningún caso.
+                "merge_output_format": "mp4/mkv",
             }
 
         # Modo compatibilidad: recomprime con libx264 + AAC (lento, pero garantiza
