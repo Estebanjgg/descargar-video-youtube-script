@@ -464,7 +464,7 @@ class DownloaderApp(tk.Tk):
         # ⚡ Modo rápido: NO recomprime el video (mucho más veloz, calidad original)
         self.fast_mode_var = tk.BooleanVar(value=True)
         fast_frame = tk.Frame(form, bg=BG)
-        fast_frame.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        fast_frame.grid(row=6, column=0, columnspan=2, sticky="w", pady=(8, 0))
         tk.Checkbutton(
             fast_frame,
             text="⚡  Modo rápido (sin recomprimir — mucho más veloz, calidad original)",
@@ -476,15 +476,15 @@ class DownloaderApp(tk.Tk):
 
         tk.Label(
             form,
-            text="     ↳ La resolución elegida funciona como tope: a menor resolución, archivos más pequeños y descarga más veloz.",
+            text="     ↳ Resolución = tope máximo. A menor resolución → archivos más chicos → más videos en el pendrive.",
             font=("Segoe UI", 8), bg=BG, fg=FG_DIM, anchor="w", justify="left",
-        ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(28, 0))
+        ).grid(row=7, column=0, columnspan=2, sticky="w", pady=(2, 0))
 
         tk.Label(form, text="Carpeta de destino:", font=FONT_MAIN, bg=BG, fg=FG).grid(
-            row=6, column=0, sticky="w", pady=(10, 2)
+            row=8, column=0, sticky="w", pady=(10, 2)
         )
         dest_row = tk.Frame(form, bg=BG)
-        dest_row.grid(row=7, column=0, columnspan=2, sticky="ew")
+        dest_row.grid(row=9, column=0, columnspan=2, sticky="ew")
         dest_row.columnconfigure(0, weight=1)
 
         self.carpeta_var = tk.StringVar(value=os.path.join(os.path.expanduser("~"), "descargas"))
