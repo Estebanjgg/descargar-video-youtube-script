@@ -24,13 +24,12 @@ from pydantic import BaseModel
 
 # ── Configuración ─────────────────────────────────────────────────────────────
 
-# Player clients que se probarán en orden para evitar el bloqueo de bots de YouTube.
-# android / ios usan la API móvil de YouTube y no requieren autenticación.
-# Se puede sobreescribir con la variable de entorno YTDLP_PLAYER_CLIENTS.
-#   export YTDLP_PLAYER_CLIENTS=android,ios
-_default_player_clients = ["android", "ios", "web"]
-_raw_clients = os.getenv("YTDLP_PLAYER_CLIENTS", "").strip()
-YTDLP_PLAYER_CLIENTS = [c.strip() for c in _raw_clients.split(",") if c.strip()] or _default_player_clients
+# Player clients de yt-dlp: por defecto los elige yt-dlp. Una lista fija (android, ios,
+# web) lo dejaba solo con formatos de 360p, así que solo se fuerzan si se define:
+#   export YTDLP_PLAYER_CLIENTS=web,tv
+YTDLP_PLAYER_CLIENTS = [
+    c.strip() for c in os.getenv("YTDLP_PLAYER_CLIENTS", "").split(",") if c.strip()
+]
 
 # Cookies (opcional, como respaldo si los player clients no alcanzan).
 # Opción 1: ruta a un archivo Netscape cookies.txt
@@ -51,14 +50,10 @@ def _cookie_opts() -> dict:
 
 
 def _bypass_opts() -> dict:
-    """Opciones para bypassar la detección de bots de YouTube sin necesidad de cookies."""
-    return {
-        "extractor_args": {
-            "youtube": {
-                "player_client": YTDLP_PLAYER_CLIENTS,
-            }
-        },
-    }
+    """Fuerza los player clients de YTDLP_PLAYER_CLIENTS; sin la variable, no toca nada."""
+    if not YTDLP_PLAYER_CLIENTS:
+        return {}
+    return {"extractor_args": {"youtube": {"player_client": YTDLP_PLAYER_CLIENTS}}}
 
 
 # Orígenes permitidos para CORS (frontend en GitHub Pages + desarrollo local).

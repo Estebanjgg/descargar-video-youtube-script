@@ -1,37 +1,54 @@
 import os
 import re
+import shutil
+import subprocess
 import sys
 import threading
 import tkinter as tk
 import webbrowser
-from tkinter import filedialog, scrolledtext, ttk
+from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 import yt_dlp
 
-_default_player_clients = ["android", "ios", "web"]
-_raw_player_clients = os.getenv("YTDLP_PLAYER_CLIENTS", "").strip()
+# Una lista fija de clients dejaba a yt-dlp solo con formatos de 360p: solo se
+# fuerzan si el usuario lo pide con YTDLP_PLAYER_CLIENTS.
 _player_clients = [
     client.strip()
-    for client in _raw_player_clients.split(",")
+    for client in os.getenv("YTDLP_PLAYER_CLIENTS", "").split(",")
     if client.strip()
-] or _default_player_clients
+]
 _cookie_file = os.getenv("YTDLP_COOKIES_FILE", "").strip()
 _cookies_from_browser = os.getenv("YTDLP_COOKIES_FROM_BROWSER", "").strip().lower()
 
 
 def _youtube_access_opts():
-    options = {
-        "extractor_args": {
-            "youtube": {
-                "player_client": _player_clients,
-            }
-        },
-    }
+    options = {}
+    if _player_clients:
+        options["extractor_args"] = {"youtube": {"player_client": _player_clients}}
     if _cookie_file and os.path.isfile(_cookie_file):
         options["cookiefile"] = _cookie_file
     elif _cookies_from_browser:
         options["cookiesfrombrowser"] = (_cookies_from_browser,)
     return options
+
+
+def _find_ffmpeg():
+    """ffmpeg empaquetado en el .exe, el del sistema o el que trae imageio-ffmpeg."""
+    name = "ffmpeg.exe" if sys.platform.startswith("win") else "ffmpeg"
+    bundled = os.path.join(getattr(sys, "_MEIPASS", ""), name)
+    if getattr(sys, "frozen", False) and os.path.isfile(bundled):
+        return bundled
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+_FFMPEG = _find_ffmpeg()
 
 try:
     # En Windows, python-vlc a veces no encuentra libvlc.dll si VLC no está en PATH.
@@ -85,7 +102,13 @@ FONT_BIG  = ("Segoe UI", 12, "bold")
 FONT_MONO = ("Courier New", 9)
 
 _DARK_THEME  = {"BG": "#1e1e2e", "BG2": "#2a2a3e", "BG3": "#0f0f1a", "FG": "#e2e8f0", "FG_DIM": "#94a3b8"}
-_LIGHT_THEME = {"BG": "#f1f5f9", "BG2": "#e2e8f0", "BG3": "#ffffff", "FG": "#1e293b", "FG_DIM": "#64748b"}
+_LIGHT_THEME = {"BG": "#f1f5f9", "BG2": "#e2e8f0", "BG3": "#ffffff", "FG": "#1e293b", "FG_DIM": "#5b6475"}
+
+# Colores del registro por tema: el verde, amarillo y rojo vivos no se leen sobre fondo blanco
+_LOG_COLORS = {
+    "dark":  {"success": GREEN,     "warning": YELLOW,    "error": RED,       "progress": ACCENT},
+    "light": {"success": "#15803d", "warning": "#b45309", "error": "#b91c1c", "progress": "#6d28d9"},
+}
 
 # MB estimados por minuto de video según resolución (re-encoded H.264 CRF23 + AAC 128k)
 _MB_PER_MIN = {"144p": 2.0, "360p": 5.0, "480p": 8.0, "720p": 15.0, "audio": 1.5}
@@ -387,11 +410,20 @@ class DownloaderApp(tk.Tk):
         self.theme_name       = "dark"
         self._colors          = _DARK_THEME.copy()
         self._last_error_msg  = ""
+        self._partials        = set()
 
         self._build_ui()
         self._center_window(880, 740)
         # Tema claro por defecto al abrir el aplicativo
         self._toggle_theme()
+
+        if not _FFMPEG:
+            self._log(
+                "✗  No se encontró ffmpeg: sin él no se unen video y audio ni se genera MP3. "
+                "Instalalo (macOS: brew install ffmpeg · Windows: copiá ffmpeg.exe a la "
+                "carpeta bin\\) o corré: pip install imageio-ffmpeg",
+                "error",
+            )
 
     # ── UI ────────────────────────────────────────────────────────────────────
 
@@ -629,6 +661,14 @@ class DownloaderApp(tk.Tk):
         )
         self.btn_cancel.pack(side="left", padx=(8, 0))
 
+        self.btn_open = tk.Button(
+            action_row, text="📁 Carpeta", font=FONT_MAIN,
+            bg=BG2, fg=FG, activebackground=ACCENT, activeforeground="white",
+            relief="flat", cursor="hand2", padx=14,
+            command=self._abrir_carpeta,
+        )
+        self.btn_open.pack(side="left", padx=(8, 0))
+
         # ── Estado actual ─────────────────────────────────────────────────────
         status_frame = tk.Frame(body, bg=BG)
         status_frame.pack(fill="x", padx=16, pady=(8, 2))
@@ -761,6 +801,19 @@ class DownloaderApp(tk.Tk):
         if carpeta:
             self.carpeta_var.set(carpeta)
 
+    def _abrir_carpeta(self):
+        carpeta = self.carpeta_var.get().strip() or "descargas"
+        try:
+            os.makedirs(carpeta, exist_ok=True)
+            if sys.platform.startswith("win"):
+                os.startfile(carpeta)  # type: ignore[attr-defined]
+            elif sys.platform == "darwin":
+                subprocess.run(["open", carpeta], check=False)
+            else:
+                subprocess.run(["xdg-open", carpeta], check=False)
+        except Exception as e:
+            self._log(f"✗  No se pudo abrir la carpeta: {e}", "error")
+
     def _limpiar_log(self):
         self.log.configure(state="normal")
         self.log.delete("1.0", tk.END)
@@ -779,6 +832,8 @@ class DownloaderApp(tk.Tk):
         self.log.tag_config("info",   foreground=new["FG"])
         self.log.tag_config("normal", foreground=new["FG"])
         self.log.tag_config("dim",    foreground=new["FG_DIM"])
+        for tag, color in _LOG_COLORS[self.theme_name].items():
+            self.log.tag_config(tag, foreground=color)
 
         # Actualizar estilo ttk de la barra de progreso
         ttk.Style(self).configure(
@@ -1027,6 +1082,7 @@ class DownloaderApp(tk.Tk):
             "skip_download": True,
             "ignoreerrors":  True,
             "retries":                 5,
+            **_youtube_access_opts(),
         }
         if flat:
             opts["extract_flat"] = "in_playlist"
@@ -1175,6 +1231,16 @@ class DownloaderApp(tk.Tk):
             self._log("⚠  Por favor ingresá una URL.", "warning")
             return
 
+        if not _FFMPEG:
+            messagebox.showerror(
+                "Falta ffmpeg",
+                "No se encontró ffmpeg, necesario para unir video y audio y para generar MP3.\n\n"
+                "macOS: brew install ffmpeg\n"
+                "Windows: copiá ffmpeg.exe y ffprobe.exe a la carpeta bin\\ y volvé a construir el .exe\n"
+                "O instalá el paquete: pip install imageio-ffmpeg",
+            )
+            return
+
         urls_a_descargar = []
         if self.playlist_entries:
             for entry, var in zip(self.playlist_entries, self.check_vars):
@@ -1203,10 +1269,8 @@ class DownloaderApp(tk.Tk):
         self._log(f"📋  Total   : {self.current_total} archivo(s)", "info")
         fast_mode = bool(self.fast_mode_var.get()) and formato == "video"
         if formato == "video":
-            self._log(
-                f"⚡  Modo r\u00e1pido: {'ON (sin recomprimir)' if fast_mode else 'OFF (recompresi\u00f3n libx264)'}",
-                "info",
-            )
+            modo = "ON (sin recomprimir)" if fast_mode else "OFF (recompresión libx264)"
+            self._log(f"⚡  Modo rápido: {modo}", "info")
         self._log(f"{'─'*70}", "dim")
 
         threading.Thread(
@@ -1219,8 +1283,13 @@ class DownloaderApp(tk.Tk):
         status = d.get("status")
 
         if status == "downloading":
+            tmp = d.get("tmpfilename")
+            if tmp:
+                self._partials.add(tmp)
+                self._partials.add(d.get("filename", tmp) + ".ytdl")
             if self.cancel_flag:
-                raise yt_dlp.utils.DownloadError("Cancelado por el usuario.")
+                # DownloadCancelled atraviesa ignoreerrors=True; DownloadError no.
+                raise yt_dlp.utils.DownloadCancelled("Cancelado por el usuario.")
 
             downloaded = d.get("downloaded_bytes") or 0
             total      = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
@@ -1241,12 +1310,25 @@ class DownloaderApp(tk.Tk):
             self.after(0, _update)
 
         elif status == "finished":
+            ruta = d.get("filename") or ""
+            if re.search(r"\.f[\w-]+\.\w+$", ruta):
+                # stream intermedio (Titulo.f137.mp4): si se cancela antes de mezclar, se borra
+                self._partials.add(ruta)
             filename = os.path.basename(d.get("filename", "archivo"))
             self.after(0, lambda: self.progress_var.set(100))
             self.after(0, lambda: self.lbl_status_sub.configure(
                 text=f"Procesando (convirtiendo formato)…  {filename[:60]}"
             ))
             self.log_async(f"  ✓  Descarga completa: {filename}", "success")
+
+    def _borrar_parciales(self):
+        """Borra los .part, .ytdl y streams intermedios que dejó el elemento cancelado."""
+        for ruta in self._partials:
+            try:
+                os.remove(ruta)
+            except OSError:
+                pass
+        self._partials.clear()
 
     _RES_MAP = {
         "144p": (144,  256),
@@ -1273,6 +1355,8 @@ class DownloaderApp(tk.Tk):
             "http_chunk_size":            10 * 1024 * 1024,  # 10 MB
             **_youtube_access_opts(),
         }
+        if _FFMPEG:
+            base["ffmpeg_location"] = _FFMPEG
 
         if solo_audio:
             return {
@@ -1294,9 +1378,10 @@ class DownloaderApp(tk.Tk):
             return {
                 **base,
                 "format": (
-                    # 1) Ideal: H.264 + AAC en MP4 a la resolución pedida
-                    f"bestvideo[vcodec^=avc1][height<={height}][ext=mp4]+bestaudio[acodec^=mp4a][ext=m4a]/"
-                    f"best[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<={height}]/"
+                    # 1) Ideal: H.264 + AAC en MP4 a la resolución pedida, hasta 30 fps
+                    #    (los radios MP5 genéricos suelen no leer 60 fps)
+                    f"bestvideo[vcodec^=avc1][height<={height}][fps<=?30][ext=mp4]+bestaudio[acodec^=mp4a][ext=m4a]/"
+                    f"best[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<={height}][fps<=?30]/"
                     # 2) Fallback: cualquier códec/contenedor a la resolución pedida
                     f"bestvideo[height<={height}]+bestaudio/"
                     f"best[height<={height}]/"
@@ -1360,27 +1445,39 @@ class DownloaderApp(tk.Tk):
 
             # Reset del último error capturado por el logger para este ítem
             self._last_error_msg = ""
+            self._partials.clear()
+            cancelado = False
 
             try:
                 with yt_dlp.YoutubeDL(opciones) as ydl:
                     ret = ydl.download([url])
                 if ret == 0:
                     exitos += 1
+                elif self.cancel_flag:
+                    cancelado = True
                 else:
                     errores += 1
                     motivo = self._last_error_msg or "Falló la descarga (motivo no reportado)"
                     fallidos.append((titulo, url, motivo))
                     self.log_async(f"✗  Falló la descarga de '{titulo}'", "error")
+            except yt_dlp.utils.DownloadCancelled:
+                cancelado = True
             except yt_dlp.utils.DownloadError as e:
                 if self.cancel_flag:
-                    break
-                errores += 1
-                fallidos.append((titulo, url, str(e)))
-                self.log_async(f"✗  Error con '{titulo}': {e}", "error")
+                    cancelado = True
+                else:
+                    errores += 1
+                    fallidos.append((titulo, url, str(e)))
+                    self.log_async(f"✗  Error con '{titulo}': {e}", "error")
             except Exception as e:
                 errores += 1
                 fallidos.append((titulo, url, f"{type(e).__name__}: {e}"))
                 self.log_async(f"✗  Error inesperado con '{titulo}': {e}", "error")
+
+            if cancelado:
+                self._borrar_parciales()
+                self.log_async("⚠  Descarga cancelada por el usuario.", "warning")
+                break
 
         def _finalizar():
             self.progress_var.set(0)

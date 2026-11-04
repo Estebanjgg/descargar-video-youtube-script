@@ -5,10 +5,9 @@ PyInstaller spec para construir YouTubeDownloader.exe en Windows.
 Uso:
     pyinstaller --noconfirm youtube_downloader.spec
 
-Opcional: si querés incluir ffmpeg.exe dentro del .exe (recomendado para que el
-usuario final no tenga que instalarlo), descargá ffmpeg.exe y ffprobe.exe y
-ponelos en una carpeta llamada 'bin/' al lado de este archivo. El spec los
-detectará automáticamente.
+ffmpeg: el .exe ya incluye el de imageio-ffmpeg (requirements.txt). Opcional: si
+preferís otra build, poné ffmpeg.exe y ffprobe.exe en una carpeta 'bin/' al lado
+de este archivo; el spec las detecta y la app les da prioridad.
 """
 
 import os

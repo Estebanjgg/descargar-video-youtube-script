@@ -9,7 +9,9 @@ Este documento explica cómo generar `YouTubeDownloader.exe` a partir de
 
 1. **Python 3.10 o superior** desde <https://www.python.org/downloads/windows/>
    - Durante la instalación, marcá la casilla **“Add Python to PATH”**.
-2. **(Recomendado) FFmpeg para Windows** — necesario para convertir a MP3 / MP4.
+2. **(Opcional) Tu propio FFmpeg.** El `.exe` ya incluye uno gracias al paquete
+   `imageio-ffmpeg` (se instala con `requirements.txt`), así que no hace falta
+   hacer nada. Solo si preferís una build completa:
    - Descargar el zip *“ffmpeg-release-essentials”* desde
      <https://www.gyan.dev/ffmpeg/builds/>.
    - Extraerlo y copiar los dos archivos siguientes a una carpeta llamada
@@ -28,9 +30,9 @@ Este documento explica cómo generar `YouTubeDownloader.exe` a partir de
          youtube_downloader.spec
      ```
 
-   > Si no agregás `bin\`, el `.exe` igual se construye, pero el usuario final
-   > tendrá que tener `ffmpeg` instalado en su PATH para que la conversión
-   > funcione.
+   > Si agregás `bin\`, la app usa ese ffmpeg; si no, usa el de `imageio-ffmpeg`
+   > (o el que haya en el PATH del sistema). Si no encuentra ninguno, avisa al
+   > abrir y no deja descargar.
 
 ---
 
@@ -65,9 +67,8 @@ El resultado queda en `dist\YouTubeDownloader.exe`.
 
 - El archivo `dist\YouTubeDownloader.exe` es **un único archivo** y se puede
   copiar/pegar a cualquier Windows 10/11 (64-bit) sin instalar nada.
-- Si NO incluiste `ffmpeg.exe` dentro (paso 1.2), el usuario final deberá tener
-  ffmpeg instalado en el `PATH` del sistema; si no, las conversiones a MP4
-  re-encodeado y a MP3 fallarán.
+- El `.exe` incluye ffmpeg (el de `bin\` si lo agregaste, o el de
+  `imageio-ffmpeg`): el usuario final no necesita instalar nada.
 - El primer arranque puede tardar 3-5 segundos (PyInstaller descomprime).
 
 ---
@@ -78,7 +79,7 @@ El resultado queda en `dist\YouTubeDownloader.exe`.
 |---|---|
 | `python` no se reconoce como comando | Reinstalar Python y marcar “Add Python to PATH”. |
 | Windows Defender / SmartScreen bloquea el .exe | Es normal en ejecutables sin firma. Clic en **“Más información” → “Ejecutar de todas formas”**. Para distribuir oficialmente, hay que firmar el binario. |
-| `Failed to extract audio` / `ffmpeg not found` | Copiar `ffmpeg.exe` y `ffprobe.exe` a `bin\` y volver a construir. |
+| La app avisa «No se encontró ffmpeg» | Comprobar que `pip install -r requirements.txt` terminó sin errores (instala `imageio-ffmpeg`) y volver a construir; o copiar `ffmpeg.exe` y `ffprobe.exe` a `bin\`. |
 | El `.exe` pesa mucho (~70-100 MB) | Es esperado: incluye Python + Tcl/Tk + yt-dlp + ffmpeg. |
 
 ---

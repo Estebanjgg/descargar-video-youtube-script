@@ -1,5 +1,9 @@
 yt-dlp
 
+# ffmpeg incluido (Windows, macOS y Linux): la app lo usa si no hay uno instalado en el
+# sistema, y PyInstaller lo empaqueta en el .exe sin copiar nada a bin\
+imageio-ffmpeg
+
 # Reproductor interno de previsualización (requiere VLC instalado en el sistema:
 # macOS: descargar VLC desde https://www.videolan.org/vlc/
 # Linux: sudo apt install vlc
