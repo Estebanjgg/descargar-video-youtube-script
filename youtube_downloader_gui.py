@@ -8,6 +8,31 @@ from tkinter import filedialog, scrolledtext, ttk
 
 import yt_dlp
 
+_default_player_clients = ["android", "ios", "web"]
+_raw_player_clients = os.getenv("YTDLP_PLAYER_CLIENTS", "").strip()
+_player_clients = [
+    client.strip()
+    for client in _raw_player_clients.split(",")
+    if client.strip()
+] or _default_player_clients
+_cookie_file = os.getenv("YTDLP_COOKIES_FILE", "").strip()
+_cookies_from_browser = os.getenv("YTDLP_COOKIES_FROM_BROWSER", "").strip().lower()
+
+
+def _youtube_access_opts():
+    options = {
+        "extractor_args": {
+            "youtube": {
+                "player_client": _player_clients,
+            }
+        },
+    }
+    if _cookie_file and os.path.isfile(_cookie_file):
+        options["cookiefile"] = _cookie_file
+    elif _cookies_from_browser:
+        options["cookiesfrombrowser"] = (_cookies_from_browser,)
+    return options
+
 try:
     # En Windows, python-vlc a veces no encuentra libvlc.dll si VLC no está en PATH.
     # Añadimos SÓLO la ruta cuya arquitectura coincide con la del intérprete Python,
@@ -213,6 +238,7 @@ class PreviewWindow(tk.Toplevel):
                 "skip_download": True,
                 # Preferimos un formato liviano y combinado (audio+video)
                 "format": "best[height<=480][ext=mp4]/best[ext=mp4]/best",
+                **_youtube_access_opts(),
             }
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=False)
@@ -1245,6 +1271,7 @@ class DownloaderApp(tk.Tk):
             "concurrent_fragment_downloads": 8,
             # 📡 HTTP chunking más grande para mejor throughput en conexiones rápidas
             "http_chunk_size":            10 * 1024 * 1024,  # 10 MB
+            **_youtube_access_opts(),
         }
 
         if solo_audio:
