@@ -244,14 +244,14 @@ def download(req: DownloadRequest):
         }
     elif es_mp5:
         # Preset MP5: H.264 + AAC, máx 1280x720, 30fps, faststart.
-        # Idéntico al script original de escritorio para máxima compatibilidad
-        # con reproductores MP5 / radios de auto.
+        # No se restringen codecs en el seletor porque ffmpeg convierte de todas formas;
+        # así se evita "Requested format is not available" en videos que solo tienen VP9/Opus.
         opciones = {
             **base,
             "format": (
-                "bestvideo[vcodec^=avc1][height<=720]+bestaudio[acodec^=mp4a]/"
-                "best[ext=mp4][vcodec^=avc1][acodec^=mp4a]/"
-                "best[ext=mp4]"
+                "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/"
+                "bestvideo[height<=720]+bestaudio/"
+                "best[height<=720]/best"
             ),
             "merge_output_format": "mp4",
             "postprocessors": [{
@@ -275,9 +275,9 @@ def download(req: DownloadRequest):
         opciones = {
             **base,
             "format": (
-                f"bestvideo[vcodec^=avc1][height<={calidad}]+bestaudio[acodec^=mp4a]/"
-                f"best[ext=mp4][vcodec^=avc1][height<={calidad}]/"
-                f"best[ext=mp4][height<={calidad}]/best"
+                f"bestvideo[ext=mp4][height<={calidad}]+bestaudio[ext=m4a]/"
+                f"bestvideo[height<={calidad}]+bestaudio/"
+                f"best[height<={calidad}]/best"
             ),
             "merge_output_format": "mp4",
             "postprocessors": [{
