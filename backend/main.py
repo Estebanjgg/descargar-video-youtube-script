@@ -244,14 +244,18 @@ def download(req: DownloadRequest):
         }
     elif es_mp5:
         # Preset MP5: H.264 + AAC, máx 1280x720, 30fps, faststart.
-        # No se restringen codecs en el seletor porque ffmpeg convierte de todas formas;
-        # así se evita "Requested format is not available" en videos que solo tienen VP9/Opus.
+        # Se prefiere avc1+mp4a porque: (1) compatibles con reproductores MP5,
+        # (2) sus streams https no requieren PO token (evita 403).
+        # Si no hay avc1 (ej. videos con solo VP9/AV1), se acepta cualquier codec
+        # y ffmpeg convierte. Sin esa preferencia, yt-dlp elige AV1 que 403 en algunos videos.
         opciones = {
             **base,
             "format": (
+                "bestvideo[vcodec^=avc1][height<=720]+bestaudio[acodec^=mp4a]/"
+                "bestvideo[vcodec^=avc1][height<=720]+bestaudio/"
                 "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/"
                 "bestvideo[height<=720]+bestaudio/"
-                "best[height<=720]/best"
+                "best[ext=mp4]/best"
             ),
             "merge_output_format": "mp4",
             "postprocessors": [{
@@ -275,9 +279,11 @@ def download(req: DownloadRequest):
         opciones = {
             **base,
             "format": (
+                f"bestvideo[vcodec^=avc1][height<={calidad}]+bestaudio[acodec^=mp4a]/"
+                f"bestvideo[vcodec^=avc1][height<={calidad}]+bestaudio/"
                 f"bestvideo[ext=mp4][height<={calidad}]+bestaudio[ext=m4a]/"
                 f"bestvideo[height<={calidad}]+bestaudio/"
-                f"best[height<={calidad}]/best"
+                f"best[ext=mp4]/best"
             ),
             "merge_output_format": "mp4",
             "postprocessors": [{
