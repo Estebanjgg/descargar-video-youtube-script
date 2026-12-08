@@ -5,7 +5,8 @@ REM
 REM  Requisitos previos (una sola vez):
 REM    1) Tener instalado Python 3.10+ desde https://www.python.org/
 REM       (marcar "Add Python to PATH" durante la instalacion).
-REM    2) (Opcional pero recomendado) Descargar ffmpeg para Windows:
+REM    2) Tener Node.js 22+ instalado y en el PATH para resolver desafios de YouTube.
+REM    3) (Opcional pero recomendado) Descargar ffmpeg para Windows:
 REM         https://www.gyan.dev/ffmpeg/builds/  ->  "ffmpeg-release-essentials.zip"
 REM       Extraerlo y copiar ffmpeg.exe y ffprobe.exe a la carpeta bin\
 REM       (al lado de este archivo). Asi quedaran dentro del .exe final.
@@ -35,6 +36,12 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 if errorlevel 1 (
     echo ERROR: fallo la instalacion de dependencias.
+    pause
+    exit /b 1
+)
+pip install --upgrade "yt-dlp[default]>=2026.12.6"
+if errorlevel 1 (
+    echo ERROR: no se pudo actualizar yt-dlp.
     pause
     exit /b 1
 )

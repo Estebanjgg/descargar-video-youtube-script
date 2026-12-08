@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -5,6 +6,8 @@ import subprocess
 import sys
 import threading
 import tkinter as tk
+import urllib.error
+import urllib.request
 import webbrowser
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
@@ -19,10 +22,21 @@ _player_clients = [
 ]
 _cookie_file = os.getenv("YTDLP_COOKIES_FILE", "").strip()
 _cookies_from_browser = os.getenv("YTDLP_COOKIES_FROM_BROWSER", "").strip().lower()
+_UPDATE_API_URL = "https://api.github.com/repos/Estebanjgg/descargar-video-youtube-script/releases/latest"
+
+
+def _version_tuple(version: str) -> tuple[int, ...] | None:
+    try:
+        return tuple(int(part) for part in version.split("."))
+    except ValueError:
+        return None
 
 
 def _youtube_access_opts():
     options = {}
+    node = shutil.which("node")
+    if node:
+        options["js_runtimes"] = {"node": {"path": node}}
     if _player_clients:
         options["extractor_args"] = {"youtube": {"player_client": _player_clients}}
     if _cookie_file and os.path.isfile(_cookie_file):
@@ -416,6 +430,7 @@ class DownloaderApp(tk.Tk):
         self._center_window(880, 740)
         # Tema claro por defecto al abrir el aplicativo
         self._toggle_theme()
+        self.after(1200, self._start_update_check)
 
         if not _FFMPEG:
             self._log(
@@ -424,6 +439,58 @@ class DownloaderApp(tk.Tk):
                 "carpeta bin\\) o corré: pip install imageio-ffmpeg",
                 "error",
             )
+
+    def _start_update_check(self):
+        threading.Thread(target=self._check_for_updates, daemon=True).start()
+
+    def _check_for_updates(self):
+        request = urllib.request.Request(
+            _UPDATE_API_URL,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "YouTubeDownloader",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                release = json.load(response)
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                self.log_async(f"⚠  No se pudo comprobar si hay actualizaciones: {e}", "warning")
+            return
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+            self.log_async(f"⚠  No se pudo comprobar si hay actualizaciones: {e}", "warning")
+            return
+
+        if not isinstance(release, dict):
+            self.log_async("⚠  GitHub devolvió una respuesta de actualización no válida.", "warning")
+            return
+
+        tag = release.get("tag_name")
+        release_url = release.get("html_url")
+        prefix = "yt-dlp-v"
+        if not isinstance(tag, str) or not tag.startswith(prefix) or not isinstance(release_url, str):
+            self.log_async("⚠  La última release no tiene el formato esperado.", "warning")
+            return
+
+        latest_version = _version_tuple(tag[len(prefix):])
+        current_version = _version_tuple(yt_dlp.version.__version__)
+        if latest_version is None or current_version is None:
+            self.log_async("⚠  No se pudo interpretar la versión de yt-dlp.", "warning")
+            return
+
+        if latest_version > current_version:
+            self.after(0, self._offer_update, tag[len(prefix):], release_url)
+
+    def _offer_update(self, version: str, release_url: str):
+        update = messagebox.askyesno(
+            "Actualización disponible",
+            f"Hay una versión nueva ({version}) de yt-dlp.\n\n"
+            "¿Quieres abrir la página para descargarla? Cierra esta app antes "
+            "de reemplazar el ejecutable.",
+        )
+        if update and not webbrowser.open(release_url):
+            self._log(f"Abre esta página para descargar la actualización: {release_url}", "warning")
 
     # ── UI ────────────────────────────────────────────────────────────────────
 

@@ -9,7 +9,11 @@ Este documento explica cómo generar `YouTubeDownloader.exe` a partir de
 
 1. **Python 3.10 o superior** desde <https://www.python.org/downloads/windows/>
    - Durante la instalación, marcá la casilla **“Add Python to PATH”**.
-2. **(Opcional) Tu propio FFmpeg.** El `.exe` ya incluye uno gracias al paquete
+2. **Node.js 22 o superior** desde <https://nodejs.org/>.
+   - yt-dlp lo usa para resolver los desafíos JavaScript de YouTube.
+   - Tiene que estar instalado y en el `PATH` en cada PC donde se ejecute el `.exe`.
+   - Verificá la instalación con `node --version`.
+3. **(Opcional) Tu propio FFmpeg.** El `.exe` ya incluye uno gracias al paquete
    `imageio-ffmpeg` (se instala con `requirements.txt`), así que no hace falta
    hacer nada. Solo si preferís una build completa:
    - Descargar el zip *“ffmpeg-release-essentials”* desde
@@ -56,6 +60,7 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install --upgrade pip
 pip install -r requirements.txt
+pip install --upgrade "yt-dlp[default]>=2026.12.6"
 pyinstaller --noconfirm --clean youtube_downloader.spec
 ```
 
@@ -65,11 +70,19 @@ El resultado queda en `dist\YouTubeDownloader.exe`.
 
 ## 3) Distribuir el ejecutable
 
-- El archivo `dist\YouTubeDownloader.exe` es **un único archivo** y se puede
-  copiar/pegar a cualquier Windows 10/11 (64-bit) sin instalar nada.
+- El archivo `dist\YouTubeDownloader.exe` es **un único archivo** para Windows
+  10/11 (64-bit), pero el equipo donde se ejecute también necesita Node.js 22+
+  instalado y en el `PATH`.
 - El `.exe` incluye ffmpeg (el de `bin\` si lo agregaste, o el de
   `imageio-ffmpeg`): el usuario final no necesita instalar nada.
 - El primer arranque puede tardar 3-5 segundos (PyInstaller descomprime).
+- Al abrirse, la app comprueba si hay una release más nueva de yt-dlp y ofrece
+  abrir su página de descarga. Descargá el nuevo `.exe` y cerrá la app antes de
+  reemplazar el anterior.
+- GitHub Actions revisa PyPI diariamente y publica un `.exe` nuevo cuando detecta
+  una versión de yt-dlp que todavía no tiene release en este repositorio.
+  La primera release se crea al integrar estos cambios en `main`, o al ejecutar
+  manualmente el workflow **Build latest yt-dlp release** desde GitHub Actions.
 
 ---
 
