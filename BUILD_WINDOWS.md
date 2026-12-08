@@ -53,6 +53,11 @@ Opción A — **automática** (lo más fácil):
    dist\YouTubeDownloader.exe
    ```
 
+   Ese archivo en la raíz de `dist` es siempre el resultado actual del build.
+   Las carpetas adicionales que ya existan dentro de `dist` son copias de builds
+   anteriores y no se usan como salida. El build las conserva y no crea carpetas
+   nuevas para versiones de prueba.
+
 Opción B — **manual** (PowerShell o `cmd`):
 
 ```bat
@@ -64,7 +69,8 @@ pip install --upgrade "yt-dlp[default]>=2026.12.6"
 pyinstaller --noconfirm --clean youtube_downloader.spec
 ```
 
-El resultado queda en `dist\YouTubeDownloader.exe`.
+El resultado queda en `dist\YouTubeDownloader.exe`. Si ya existe, PyInstaller
+lo reemplaza; cerrá el programa antes de construir si está abierto.
 
 ---
 

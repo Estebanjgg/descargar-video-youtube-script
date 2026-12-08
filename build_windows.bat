@@ -47,15 +47,15 @@ if errorlevel 1 (
 )
 
 echo.
-echo === [3/4] Limpiando build anterior ===
+echo === [3/4] Limpiando archivos temporales de build ===
 if exist build rmdir /s /q build
-if exist dist rmdir /s /q dist
+if not exist dist mkdir dist
 
 echo.
 echo === [4/4] Construyendo ejecutable con PyInstaller ===
 pyinstaller --noconfirm --clean youtube_downloader.spec
 if errorlevel 1 (
-    echo ERROR: PyInstaller fallo.
+    echo ERROR: PyInstaller fallo. Si YouTubeDownloader.exe esta abierto, cerralo y volve a intentar.
     pause
     exit /b 1
 )
