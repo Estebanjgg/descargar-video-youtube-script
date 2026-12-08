@@ -130,16 +130,21 @@ def _safe_filename(name: str) -> str:
 def _fmt_chain_mp5() -> list:
     """Cadena de formatos para preset MP5, del más compatible al más genérico."""
     return [
-        # HTTPS DASH — avc1 (ideal para MP5, sin PO token en la mayoría de videos)
+        # HTTPS DASH — avc1 <=720 (ideal para MP5, sin PO token en la mayoría)
         "bestvideo[vcodec^=avc1][height<=720]+bestaudio[acodec^=mp4a]",
         "bestvideo[vcodec^=avc1][height<=720]+bestaudio",
-        # HLS (m3u8) — avc1: infraestructura CDN distinta, no requiere PO token
+        # HLS (m3u8) <=720 — CDN distinta, no requiere PO token
         "bestvideo[protocol^=m3u8][vcodec^=avc1][height<=720]+bestaudio",
         "bestvideo[protocol^=m3u8][height<=720]+bestaudio",
-        # HTTPS DASH — cualquier codec
+        # HTTPS DASH — cualquier codec <=720
         "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]",
         "bestvideo[height<=720]+bestaudio",
-        # Progresivo + último recurso
+        # HLS sin límite de altura (por si no hay streams HLS <=720)
+        "bestvideo[protocol^=m3u8][vcodec^=avc1]+bestaudio",
+        "bestvideo[protocol^=m3u8]+bestaudio",
+        # Cualquier video+audio sin restricciones
+        "bestvideo+bestaudio",
+        # Progresivo + último recurso absoluto
         "best[ext=mp4]",
         "best",
     ]
@@ -155,6 +160,11 @@ def _fmt_chain_quality(calidad: int) -> list:
         f"bestvideo[protocol^=m3u8][height<={calidad}]+bestaudio",
         f"bestvideo[ext=mp4][height<={calidad}]+bestaudio[ext=m4a]",
         f"bestvideo[height<={calidad}]+bestaudio",
+        # HLS sin límite de altura
+        "bestvideo[protocol^=m3u8][vcodec^=avc1]+bestaudio",
+        "bestvideo[protocol^=m3u8]+bestaudio",
+        # Sin restricciones
+        "bestvideo+bestaudio",
         "best[ext=mp4]",
         "best",
     ]
