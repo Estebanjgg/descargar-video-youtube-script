@@ -24,7 +24,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check latest yt-dlp release
         id: version
@@ -46,7 +46,7 @@ jobs:
             Write-Host "A release will be built for yt-dlp $version."
           }
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.version.outputs.release_exists != 'true'
         with:
           python-version: "3.13"
