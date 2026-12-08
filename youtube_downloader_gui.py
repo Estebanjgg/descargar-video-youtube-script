@@ -1399,8 +1399,10 @@ class DownloaderApp(tk.Tk):
             **base,
             "format": (
                 f"bestvideo[vcodec^=avc1][height<={height}]+bestaudio[acodec^=mp4a]/"
-                "best[ext=mp4][vcodec^=avc1][acodec^=mp4a]/"
-                "best[ext=mp4]"
+                f"bestvideo[vcodec^=avc1][height<={height}]+bestaudio/"
+                f"bestvideo[height<={height}]+bestaudio/"
+                "best[ext=mp4]/"
+                "best"
             ),
             "merge_output_format": "mp4",
             "postprocessors": [{

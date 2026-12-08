@@ -13,7 +13,6 @@ import os
 import re
 import shutil
 import tempfile
-import uuid
 from typing import List, Optional
 
 import yt_dlp
@@ -21,6 +20,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 
 # ── Configuración ─────────────────────────────────────────────────────────────
 
@@ -149,7 +149,7 @@ def _fmt_chain_quality(calidad: int) -> list:
 def _is_retryable(msg: str) -> bool:
     """True si el error podría resolverse probando otro formato."""
     low = msg.lower()
-    for fatal in ("not available", "video unavailable", "copyright",
+    for fatal in ("video unavailable", "this video is not available", "copyright",
                   "has been removed", "private video"):
         if fatal in low:
             return False
@@ -354,8 +354,6 @@ def download(req: DownloadRequest):
     titulo = _safe_filename(info_dict.get("title", "video"))
     nombre_descarga = f"{titulo}{ext_preferida}"
     media_type = "audio/mpeg" if solo_audio else "video/mp4"
-
-    from starlette.background import BackgroundTask
 
     response = FileResponse(ruta, media_type=media_type, filename=nombre_descarga, background=None)
     response.background = BackgroundTask(lambda: shutil.rmtree(tmp_dir, ignore_errors=True))
