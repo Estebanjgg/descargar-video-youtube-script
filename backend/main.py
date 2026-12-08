@@ -108,6 +108,11 @@ class DownloadRequest(BaseModel):
                               # "mp5" = preset compatible reproductores MP5 (H.264 + AAC, 720p 30fps)
 
 
+class ExistsRequest(BaseModel):
+    folder: str
+    titles: List[str]
+
+
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 def _normalizar_url_playlist(url: str) -> str:
@@ -165,6 +170,22 @@ def _is_retryable(msg: str) -> bool:
 @app.get("/")
 def root():
     return {"status": "ok", "service": "youtube-downloader-api"}
+
+
+@app.post("/api/exists")
+def exists(req: ExistsRequest):
+    """Devuelve qué títulos de la lista ya existen como archivo en la carpeta dada."""
+    folder = req.folder.strip()
+    if not folder or not os.path.isdir(folder):
+        return {"existing": []}
+    result = []
+    for title in req.titles:
+        safe = _safe_filename(title)
+        for ext in (".mp4", ".mp3"):
+            if os.path.isfile(os.path.join(folder, safe + ext)):
+                result.append(title)
+                break
+    return {"existing": result}
 
 
 @app.post("/api/info", response_model=InfoResponse)

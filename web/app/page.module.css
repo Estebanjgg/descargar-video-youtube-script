@@ -234,6 +234,7 @@
 .badge svg { width: 13px; height: 13px; }
 .badgeDone { color: var(--green); }
 .badgeErr { color: var(--red-soft); }
+.badgeExists { color: var(--fg-dim); font-weight: 500; }
 .miniBar { width: 88px; height: 4px; background: #3a3a55; border-radius: 2px; overflow: hidden; }
 .miniBar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.2s; }
 

@@ -43,6 +43,25 @@ export function friendlyError(raw: unknown): string {
   return msg.replace(/^yt-dlp:\s*/i, "").replace(/^ERROR:\s*/i, "").slice(0, 220);
 }
 
+/**
+ * Pregunta al backend qué títulos de la lista ya existen como archivo
+ * en la carpeta local indicada. Devuelve array vacío si falla (no bloquea).
+ */
+export async function checkExists(folder: string, titles: string[]): Promise<string[]> {
+  try {
+    const res = await fetch(`${API_URL}/api/exists`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder, titles }),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.existing ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchInfo(url: string): Promise<InfoResponse> {
   const res = await fetch(`${API_URL}/api/info`, {
     method: "POST",

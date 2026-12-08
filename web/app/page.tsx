@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  checkExists,
   downloadVideo,
   fetchInfo,
   friendlyError,
@@ -72,6 +73,10 @@ export default function Home() {
   const [url, setUrl] = useState("");
   const [formato, setFormato] = useState<Formato>("video");
   const [calidad, setCalidad] = useState<string>("720");
+  const [folderPath, setFolderPath] = useState<string>(() =>
+    typeof window !== "undefined" ? (localStorage.getItem("folderPath") ?? "") : ""
+  );
+  const [existingIndices, setExistingIndices] = useState<Set<number>>(new Set());
 
   const [entries, setEntries] = useState<VideoEntry[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -130,6 +135,11 @@ export default function Home() {
     };
   }, [apiUrl, healthTick]);
 
+  // Persiste la carpeta entre sesiones
+  useEffect(() => {
+    if (typeof window !== "undefined") localStorage.setItem("folderPath", folderPath);
+  }, [folderPath]);
+
   // El registro baja solo al último mensaje
   useEffect(() => {
     const el = logRef.current;
@@ -156,6 +166,7 @@ export default function Home() {
     setLoading(true);
     setEntries([]);
     setSelected(new Set());
+    setExistingIndices(new Set());
     setPlaylistTitle("");
     setStatuses({});
     setReasons({});
@@ -164,8 +175,21 @@ export default function Home() {
     log(`🔍 Listando: ${url}`, "info");
     try {
       const info = await fetchInfo(url.trim());
+
+      // Si hay carpeta definida, verificar cuáles ya existen
+      let existingSet: Set<number> = new Set();
+      if (folderPath.trim()) {
+        const existing = await checkExists(folderPath.trim(), info.entries.map((e) => e.title));
+        if (existing.length > 0) {
+          const titleSet = new Set(existing);
+          existingSet = new Set(info.entries.map((e, i) => titleSet.has(e.title) ? i : -1).filter((i) => i >= 0));
+          setExistingIndices(existingSet);
+          log(`📂 ${existingSet.size} ya existe(n) en la carpeta → deseleccionado(s).`, "info");
+        }
+      }
+
       setEntries(info.entries);
-      setSelected(new Set(info.entries.map((_, i) => i)));
+      setSelected(new Set(info.entries.map((_, i) => i).filter((i) => !existingSet.has(i))));
       setPlaylistTitle(info.title);
       setListLabel(info.type === "playlist" ? "Lista de reproducción" : "Video");
       log(`✓ ${info.count} elemento(s) listados.`, "success");
@@ -358,6 +382,23 @@ export default function Home() {
           </p>
         )}
 
+        <div>
+          <label className={styles.label} htmlFor="folder">
+            Carpeta local (opcional — omite los que ya están)
+          </label>
+          <input
+            id="folder"
+            type="text"
+            value={folderPath}
+            onChange={(e) => setFolderPath(e.target.value)}
+            placeholder="C:\Music\MP5   o   /Users/tu/Musica"
+            className={styles.urlInput}
+            disabled={loading || downloading}
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </div>
+
         <div className={styles.grid2}>
           <div>
             <label className={styles.label}>Formato</label>
@@ -476,6 +517,9 @@ export default function Home() {
                     {st === "error" && reasons[i] && <span className={styles.videoErr}>{reasons[i]}</span>}
                   </span>
                   <span className={styles.state}>
+                    {existingIndices.has(i) && st !== "done" && st !== "downloading" && (
+                      <span className={cx(styles.badge, styles.badgeExists)}>📂 Ya existe</span>
+                    )}
                     {st === "queued" && <span>En cola</span>}
                     {st === "downloading" && (
                       <>
