@@ -122,6 +122,44 @@ def _safe_filename(name: str) -> str:
     return name[:120].strip() or "video"
 
 
+def _fmt_chain_mp5() -> list:
+    """Cadena de formatos para preset MP5, del más compatible al más genérico."""
+    return [
+        "bestvideo[vcodec^=avc1][height<=720]+bestaudio[acodec^=mp4a]",
+        "bestvideo[vcodec^=avc1][height<=720]+bestaudio",
+        "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]",
+        "bestvideo[height<=720]+bestaudio",
+        "best[ext=mp4]",
+        "best",
+    ]
+
+
+def _fmt_chain_quality(calidad: int) -> list:
+    """Cadena de formatos para una calidad específica."""
+    return [
+        f"bestvideo[vcodec^=avc1][height<={calidad}]+bestaudio[acodec^=mp4a]",
+        f"bestvideo[vcodec^=avc1][height<={calidad}]+bestaudio",
+        f"bestvideo[ext=mp4][height<={calidad}]+bestaudio[ext=m4a]",
+        f"bestvideo[height<={calidad}]+bestaudio",
+        "best[ext=mp4]",
+        "best",
+    ]
+
+
+def _is_retryable(msg: str) -> bool:
+    """True si el error podría resolverse probando otro formato."""
+    low = msg.lower()
+    for fatal in ("not available", "video unavailable", "copyright",
+                  "has been removed", "private video"):
+        if fatal in low:
+            return False
+    for retryable in ("403", "forbidden", "format is not available",
+                      "unable to download video data", "http error 4"):
+        if retryable in low:
+            return True
+    return False
+
+
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
 @app.get("/")
@@ -215,7 +253,6 @@ def download(req: DownloadRequest):
     if calidad not in (144, 240, 360, 480, 720, 1080):
         calidad = 720
 
-    # Carpeta temporal aislada por descarga
     tmp_dir = tempfile.mkdtemp(prefix="ytdl_")
     out_tmpl = os.path.join(tmp_dir, "%(title).80s.%(ext)s")
 
@@ -226,16 +263,15 @@ def download(req: DownloadRequest):
         "quiet":              True,
         "noprogress":         True,
         "windowsfilenames":   True,
-        "noplaylist":         True,  # backend descarga 1 video por request
+        "noplaylist":         True,
         "nocheckcertificate": True,
         **_bypass_opts(),
         **_cookie_opts(),
     }
 
     if solo_audio:
-        opciones = {
-            **base,
-            "format": "bestaudio/best",
+        formatos = ["bestaudio/best"]
+        extra = {
             "postprocessors": [{
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": "mp3",
@@ -243,109 +279,84 @@ def download(req: DownloadRequest):
             }],
         }
     elif es_mp5:
-        # Preset MP5: H.264 + AAC, máx 1280x720, 30fps, faststart.
-        # Se prefiere avc1+mp4a porque: (1) compatibles con reproductores MP5,
-        # (2) sus streams https no requieren PO token (evita 403).
-        # Si no hay avc1 (ej. videos con solo VP9/AV1), se acepta cualquier codec
-        # y ffmpeg convierte. Sin esa preferencia, yt-dlp elige AV1 que 403 en algunos videos.
-        opciones = {
-            **base,
-            "format": (
-                "bestvideo[vcodec^=avc1][height<=720]+bestaudio[acodec^=mp4a]/"
-                "bestvideo[vcodec^=avc1][height<=720]+bestaudio/"
-                "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/"
-                "bestvideo[height<=720]+bestaudio/"
-                "best[ext=mp4]/best"
-            ),
+        formatos = _fmt_chain_mp5()
+        extra = {
             "merge_output_format": "mp4",
-            "postprocessors": [{
-                "key": "FFmpegVideoConvertor",
-                "preferedformat": "mp4",
-            }],
+            "postprocessors": [{"key": "FFmpegVideoConvertor", "preferedformat": "mp4"}],
             "postprocessor_args": [
-                "-c:v", "libx264",
-                "-preset", "veryfast",
-                "-crf", "23",
-                "-pix_fmt", "yuv420p",
-                "-vf", "scale='min(1280,iw)':-2",
-                "-r", "30",
-                "-c:a", "aac",
-                "-b:a", "128k",
-                "-ar", "44100",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-vf", "scale='min(1280,iw)':-2",
+                "-r", "30", "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
                 "-movflags", "+faststart",
             ],
         }
     else:
-        opciones = {
-            **base,
-            "format": (
-                f"bestvideo[vcodec^=avc1][height<={calidad}]+bestaudio[acodec^=mp4a]/"
-                f"bestvideo[vcodec^=avc1][height<={calidad}]+bestaudio/"
-                f"bestvideo[ext=mp4][height<={calidad}]+bestaudio[ext=m4a]/"
-                f"bestvideo[height<={calidad}]+bestaudio/"
-                f"best[ext=mp4]/best"
-            ),
+        formatos = _fmt_chain_quality(calidad)
+        extra = {
             "merge_output_format": "mp4",
-            "postprocessors": [{
-                "key": "FFmpegVideoConvertor",
-                "preferedformat": "mp4",
-            }],
+            "postprocessors": [{"key": "FFmpegVideoConvertor", "preferedformat": "mp4"}],
             "postprocessor_args": [
-                "-c:v", "libx264",
-                "-preset", "veryfast",
-                "-crf", "23",
-                "-pix_fmt", "yuv420p",
-                "-vf", f"scale='min({calidad*16//9},iw)':-2",
-                "-c:a", "aac",
-                "-b:a", "128k",
-                "-ar", "44100",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-vf", f"scale='min({calidad*16//9},iw)':-2",
+                "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
                 "-movflags", "+faststart",
             ],
         }
 
-    try:
-        with yt_dlp.YoutubeDL(opciones) as ydl:
-            info_dict = ydl.extract_info(req.url.strip(), download=True)
-            if not info_dict:
-                raise HTTPException(status_code=500, detail="No se pudo descargar")
+    # ── Retry loop: prueba cada formato hasta que uno funcione ───────────────
+    info_dict = None
+    ultimo_error = "No se intentó ningún formato"
 
-            # Buscar el archivo generado
-            archivos = [f for f in os.listdir(tmp_dir) if os.path.isfile(os.path.join(tmp_dir, f))]
-            if not archivos:
-                raise HTTPException(status_code=500, detail="Archivo no generado")
+    for fmt in formatos:
+        # Limpiar archivos parciales del intento anterior
+        for f in os.listdir(tmp_dir):
+            fp = os.path.join(tmp_dir, f)
+            if os.path.isfile(fp):
+                try:
+                    os.remove(fp)
+                except OSError:
+                    pass
 
-            # Priorizar mp4 / mp3 sobre archivos intermedios
-            ext_preferida = ".mp3" if solo_audio else ".mp4"
-            archivos.sort(key=lambda f: (0 if f.endswith(ext_preferida) else 1, len(f)))
-            archivo = archivos[0]
-            ruta = os.path.join(tmp_dir, archivo)
-
-            titulo = _safe_filename(info_dict.get("title", "video"))
-            nombre_descarga = f"{titulo}{ext_preferida}"
-
-            media_type = "audio/mpeg" if solo_audio else "video/mp4"
-
-            # Limpieza al terminar la respuesta
-            def _cleanup():
-                shutil.rmtree(tmp_dir, ignore_errors=True)
-
-            response = FileResponse(
-                ruta,
-                media_type=media_type,
-                filename=nombre_descarga,
-                background=None,
-            )
-            # FastAPI ejecutará este callback cuando el cliente termine de leer
-            from starlette.background import BackgroundTask
-            response.background = BackgroundTask(_cleanup)
-            return response
-
-    except yt_dlp.utils.DownloadError as e:
+        try:
+            with yt_dlp.YoutubeDL({**base, "format": fmt, **extra}) as ydl:
+                info_dict = ydl.extract_info(req.url.strip(), download=True)
+            if info_dict:
+                break  # descarga exitosa
+        except yt_dlp.utils.DownloadError as e:
+            ultimo_error = str(e)
+            if _is_retryable(ultimo_error):
+                continue  # probar siguiente formato
+            # Error fatal (video bloqueado, copyright, etc.) → no reintentar
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise HTTPException(status_code=500, detail=f"yt-dlp: {e}")
+        except Exception as e:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise HTTPException(status_code=500, detail=f"Error: {e}")
+    else:
+        # Se agotaron todos los formatos sin éxito
         shutil.rmtree(tmp_dir, ignore_errors=True)
-        raise HTTPException(status_code=500, detail=f"yt-dlp: {e}")
-    except HTTPException:
+        raise HTTPException(status_code=500, detail=f"yt-dlp: {ultimo_error}")
+
+    if not info_dict:
         shutil.rmtree(tmp_dir, ignore_errors=True)
-        raise
-    except Exception as e:
+        raise HTTPException(status_code=500, detail="No se pudo descargar")
+
+    # ── Buscar el archivo generado ───────────────────────────────────────────
+    archivos = [f for f in os.listdir(tmp_dir) if os.path.isfile(os.path.join(tmp_dir, f))]
+    if not archivos:
         shutil.rmtree(tmp_dir, ignore_errors=True)
-        raise HTTPException(status_code=500, detail=f"Error: {e}")
+        raise HTTPException(status_code=500, detail="Archivo no generado")
+
+    ext_preferida = ".mp3" if solo_audio else ".mp4"
+    archivos.sort(key=lambda f: (0 if f.endswith(ext_preferida) else 1, len(f)))
+    ruta = os.path.join(tmp_dir, archivos[0])
+
+    titulo = _safe_filename(info_dict.get("title", "video"))
+    nombre_descarga = f"{titulo}{ext_preferida}"
+    media_type = "audio/mpeg" if solo_audio else "video/mp4"
+
+    from starlette.background import BackgroundTask
+
+    response = FileResponse(ruta, media_type=media_type, filename=nombre_descarga, background=None)
+    response.background = BackgroundTask(lambda: shutil.rmtree(tmp_dir, ignore_errors=True))
+    return response
