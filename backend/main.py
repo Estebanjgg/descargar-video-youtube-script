@@ -139,12 +139,14 @@ def _fmt_chain_mp5() -> list:
         # HTTPS DASH — cualquier codec <=720
         "bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]",
         "bestvideo[height<=720]+bestaudio",
-        # HLS sin límite de altura (por si no hay streams HLS <=720)
+        # HLS sin límite de altura
         "bestvideo[protocol^=m3u8][vcodec^=avc1]+bestaudio",
         "bestvideo[protocol^=m3u8]+bestaudio",
-        # Cualquier video+audio sin restricciones
+        # Progresivos combinados clásicos — no usan DASH ni PO token
+        "22",   # 720p mp4 progresivo combinado
+        "18",   # 360p mp4 progresivo combinado
+        # Sin restricciones
         "bestvideo+bestaudio",
-        # Progresivo + último recurso absoluto
         "best[ext=mp4]",
         "best",
     ]
@@ -163,6 +165,9 @@ def _fmt_chain_quality(calidad: int) -> list:
         # HLS sin límite de altura
         "bestvideo[protocol^=m3u8][vcodec^=avc1]+bestaudio",
         "bestvideo[protocol^=m3u8]+bestaudio",
+        # Progresivos combinados clásicos — no usan DASH ni PO token
+        "22",   # 720p mp4 progresivo combinado
+        "18",   # 360p mp4 progresivo combinado
         # Sin restricciones
         "bestvideo+bestaudio",
         "best[ext=mp4]",
